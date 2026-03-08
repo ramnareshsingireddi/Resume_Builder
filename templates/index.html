@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AI Resume Builder</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=DM+Sans:wght@300;400;500&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}" />
+</head>
+<body class="index-page">
+
+  <!-- ── Navbar ── -->
+  <nav class="navbar navbar-expand-lg">
+    <div class="container">
+      <a class="navbar-brand" href="/">
+        <span class="brand-icon">◈</span> ResumeAI
+      </a>
+      <div class="ms-auto">
+        <a href="/reset" class="btn btn-outline-light btn-sm">Reset Session</a>
+      </div>
+    </div>
+  </nav>
+
+  <!-- ── Hero ── -->
+  <section class="hero-section">
+    <div class="hero-bg-shapes">
+      <div class="shape shape-1"></div>
+      <div class="shape shape-2"></div>
+      <div class="shape shape-3"></div>
+    </div>
+    <div class="container">
+      <div class="row align-items-center min-vh-100 py-5">
+        <div class="col-lg-6">
+          <div class="hero-badge mb-3">✦ Powered by OpenRouter AI</div>
+          <h1 class="hero-title">Build Your <span class="highlight">Dream Resume</span> with AI</h1>
+          <p class="hero-sub">
+            Upload your existing resume — our AI extracts, structures, and redesigns it into
+            a stunning, ATS-friendly template in seconds.
+          </p>
+          <div class="feature-chips mb-4">
+            <span class="chip">📄 PDF Upload</span>
+            <span class="chip">🤖 AI Parsing</span>
+            <span class="chip">✏️ Live Editor</span>
+            <span class="chip">🎨 Dynamic Templates</span>
+            <span class="chip">⬇️ PDF Export</span>
+          </div>
+        </div>
+
+        <div class="col-lg-5 offset-lg-1">
+          <div class="upload-card">
+            <!-- Flash messages -->
+            {% with messages = get_flashed_messages(with_categories=true) %}
+              {% if messages %}
+                {% for category, message in messages %}
+                  <div class="alert alert-{{ category }} alert-dismissible fade show" role="alert">
+                    {{ message }}
+                    <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+                  </div>
+                {% endfor %}
+              {% endif %}
+            {% endwith %}
+
+            <div class="upload-card-header">
+              <h4>Upload Your Resume</h4>
+              <p class="text-muted small">PDF format · Max 16 MB</p>
+            </div>
+
+            <form action="/upload" method="POST" enctype="multipart/form-data" id="uploadForm">
+              <div class="drop-zone" id="dropZone">
+                <div class="drop-icon">📂</div>
+                <p class="drop-text">Drag & drop your PDF here</p>
+                <p class="drop-sub">or</p>
+                <label for="resumeFile" class="btn btn-primary-custom">Browse File</label>
+                <input type="file" id="resumeFile" name="resume" accept=".pdf" class="d-none" required />
+                <p class="file-name mt-2" id="fileName">No file selected</p>
+              </div>
+
+              <div class="upload-note mt-3">
+                <small>🔒 Your file is processed securely and deleted after parsing.</small>
+              </div>
+
+              <button type="submit" class="btn btn-upload w-100 mt-3" id="uploadBtn">
+                <span class="btn-text">⚡ Upload & Analyse with AI</span>
+                <span class="btn-spinner d-none">
+                  <span class="spinner-border spinner-border-sm me-2"></span>Analysing…
+                </span>
+              </button>
+            </form>
+
+            <hr class="my-4" />
+            <div class="text-center">
+              <p class="text-muted small mb-2">Don't have a resume? Start from scratch.</p>
+              <a href="/editor" class="btn btn-outline-secondary btn-sm">Build from Scratch</a>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ── How it works ── -->
+  <section class="how-section py-5">
+    <div class="container">
+      <h2 class="section-title text-center mb-5">How It Works</h2>
+      <div class="row g-4">
+        <div class="col-md-3">
+          <div class="step-card">
+            <div class="step-num">01</div>
+            <h5>Upload PDF</h5>
+            <p>Upload your existing resume in PDF format.</p>
+          </div>
+        </div>
+        <div class="col-md-3">
+          <div class="step-card">
+            <div class="step-num">02</div>
+            <h5>AI Extracts Data</h5>
+            <p>Our AI parses and structures your information automatically.</p>
+          </div>
+        </div>
+        <div class="col-md-3">
+          <div class="step-card">
+            <div class="step-num">03</div>
+            <h5>Edit & Refine</h5>
+            <p>Review, edit, and use AI to improve individual sections.</p>
+          </div>
+        </div>
+        <div class="col-md-3">
+          <div class="step-card">
+            <div class="step-num">04</div>
+            <h5>Download PDF</h5>
+            <p>Generate a stunning new template and download your resume.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <footer class="footer py-4">
+    <div class="container text-center">
+      <p class="mb-0 text-muted small">© 2024 ResumeAI · Built with Flask + OpenRouter</p>
+    </div>
+  </footer>
+
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+  <script src="{{ url_for('static', filename='js/script.js') }}"></script>
+</body>
+</html>
