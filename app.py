@@ -130,8 +130,14 @@ Return only the complete HTML document."""
                 html = part[4:].strip()
                 break
 
+    # Replace photo placeholder — handle all quote variations AI might use
     if photo_base64:
         html = html.replace("PHOTO_PLACEHOLDER", photo_html)
+        html = html.replace("'PHOTO_PLACEHOLDER'", photo_html)
+        html = html.replace('"PHOTO_PLACEHOLDER"', photo_html)
+        # If AI ignored instruction and left src empty, inject base64
+        if "PHOTO_PLACEHOLDER" in html:
+            html = html.replace("PHOTO_PLACEHOLDER", photo_html)
 
     return html
 
@@ -147,41 +153,28 @@ Content: {current_content}"""
 
 def html_to_pdf_bytes(html_content: str) -> bytes:
     """
-    Convert HTML to PDF using Playwright.
-    Works on Render by pointing directly to the headless shell executable.
+    Convert HTML to PDF using subprocess chromium (works on Render).
+    Finds chromium from Playwright cache and calls it directly.
     """
-    from playwright.sync_api import sync_playwright
-    import glob
-    import shutil
+    import glob, shutil, subprocess, tempfile
 
-    args = [
-        "--no-sandbox",
-        "--disable-setuid-sandbox",
-        "--disable-dev-shm-usage",
-        "--disable-gpu",
-        "--no-zygote",
-        "--single-process",
-    ]
-
-    # Find the executable — Playwright may install headless shell or full chrome
-    executable = None
-
-    # 1. Check known Render cache paths for headless shell
+    # Find chromium executable in Playwright cache
     patterns = [
         "/opt/render/.cache/ms-playwright/chromium_headless_shell-*/chrome-headless-shell-linux64/chrome-headless-shell",
         "/opt/render/.cache/ms-playwright/chromium-*/chrome-linux64/chrome",
         "/opt/render/.cache/ms-playwright/chromium-*/chrome-linux/chrome",
-        # Local/dev paths
         os.path.expanduser("~/.cache/ms-playwright/chromium_headless_shell-*/chrome-headless-shell-linux64/chrome-headless-shell"),
         os.path.expanduser("~/.cache/ms-playwright/chromium-*/chrome-linux64/chrome"),
+        os.path.expanduser("~/.cache/ms-playwright/chromium-*/chrome-linux/chrome"),
     ]
+
+    executable = None
     for pattern in patterns:
         matches = glob.glob(pattern)
         if matches:
             executable = matches[0]
             break
 
-    # 2. Fall back to system chrome
     if not executable:
         executable = (
             shutil.which("google-chrome-stable") or
@@ -190,22 +183,49 @@ def html_to_pdf_bytes(html_content: str) -> bytes:
             shutil.which("chromium")
         )
 
-    launch_kwargs = {"args": args}
-    if executable:
-        launch_kwargs["executable_path"] = executable
+    if not executable:
+        # Last resort: WeasyPrint
+        try:
+            from weasyprint import HTML as WeasyprintHTML
+            return WeasyprintHTML(string=html_content).write_pdf()
+        except Exception as e:
+            raise RuntimeError(f"No PDF engine available: {e}")
 
-    with sync_playwright() as p:
-        browser = p.chromium.launch(**launch_kwargs)
-        page = browser.new_page()
-        page.set_content(html_content, wait_until="networkidle")
-        pdf_bytes = page.pdf(
-            format="A4",
-            print_background=True,
-            margin={"top": "0", "right": "0", "bottom": "0", "left": "0"},
-        )
-        browser.close()
+    # Write HTML to temp file
+    with tempfile.NamedTemporaryFile(suffix=".html", delete=False, mode="w", encoding="utf-8") as f:
+        f.write(html_content)
+        html_path = f.name
 
-    return pdf_bytes
+    pdf_path = html_path.replace(".html", ".pdf")
+
+    try:
+        cmd = [
+            executable,
+            "--headless=new",
+            "--no-sandbox",
+            "--disable-setuid-sandbox",
+            "--disable-dev-shm-usage",
+            "--disable-gpu",
+            "--no-zygote",
+            "--single-process",
+            "--run-all-compositor-stages-before-draw",
+            f"--print-to-pdf={pdf_path}",
+            f"file://{html_path}",
+        ]
+        result = subprocess.run(cmd, capture_output=True, timeout=60)
+
+        if os.path.exists(pdf_path) and os.path.getsize(pdf_path) > 0:
+            with open(pdf_path, "rb") as f:
+                return f.read()
+        else:
+            stderr = result.stderr.decode("utf-8", errors="ignore")
+            raise RuntimeError(f"Chrome PDF failed: {stderr[:500]}")
+    finally:
+        for p in [html_path, pdf_path]:
+            try:
+                os.remove(p)
+            except OSError:
+                pass
 
 
 # ── Flask App ────────────────────────────────────────────────────────────────
