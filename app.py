@@ -323,40 +323,29 @@ def index():
 
 @app.route("/debug-playwright")
 def debug_playwright():
-    """Debug route to find Playwright executable on server."""
-    import glob
-    import shutil
+    import glob, shutil, subprocess
     results = {}
 
-    patterns = [
-        "/opt/render/.cache/ms-playwright/**/*chrome*",
-        "/opt/render/.cache/ms-playwright/**/*chromium*",
-        os.path.expanduser("~/.cache/ms-playwright/**/*chrome*"),
-    ]
-    found = []
-    for pattern in patterns:
-        matches = glob.glob(pattern, recursive=True)
-        found.extend(matches)
-
-    results["glob_matches"] = found[:30]
-    results["which_chrome"] = shutil.which("google-chrome")
-    results["which_chromium"] = shutil.which("chromium")
-    results["which_headless"] = shutil.which("chrome-headless-shell")
-
-    # List top-level playwright cache
-    import os
-    cache_dirs = []
+    # Walk entire playwright cache
+    all_files = []
     for base in ["/opt/render/.cache/ms-playwright", os.path.expanduser("~/.cache/ms-playwright")]:
         if os.path.exists(base):
             for root, dirs, files in os.walk(base):
                 for f in files:
-                    fp = os.path.join(root, f)
-                    cache_dirs.append(fp)
-                    if len(cache_dirs) > 50:
-                        break
-                if len(cache_dirs) > 50:
-                    break
-    results["cache_files"] = cache_dirs
+                    all_files.append(os.path.join(root, f))
+
+    results["all_files"] = all_files
+    results["which_chrome"] = shutil.which("google-chrome")
+    results["which_chromium"] = shutil.which("chromium")
+    results["which_headless"] = shutil.which("chrome-headless-shell")
+
+    # Try find command
+    try:
+        r = subprocess.run(["find", "/opt/render/.cache/ms-playwright", "-type", "f"],
+            capture_output=True, text=True, timeout=10)
+        results["find_output"] = r.stdout[:3000]
+    except Exception as e:
+        results["find_error"] = str(e)
 
     return jsonify(results)
 
