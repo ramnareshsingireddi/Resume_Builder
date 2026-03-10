@@ -223,6 +223,30 @@ def html_to_pdf_bytes(html_content: str) -> bytes:
                 pass
 
 
+# ── Install Playwright Chromium at startup if not found ─────────────────────
+import subprocess as _sp
+import glob as _glob
+
+def _ensure_chromium():
+    patterns = [
+        "/opt/render/.cache/ms-playwright/chromium_headless_shell-*/chrome-headless-shell-linux64/chrome-headless-shell",
+        "/opt/render/.cache/ms-playwright/chromium-*/chrome-linux64/chrome",
+        os.path.expanduser("~/.cache/ms-playwright/chromium_headless_shell-*/chrome-headless-shell-linux64/chrome-headless-shell"),
+        os.path.expanduser("~/.cache/ms-playwright/chromium-*/chrome-linux64/chrome"),
+    ]
+    for pattern in patterns:
+        if _glob.glob(pattern):
+            print("✅ Chromium already installed")
+            return
+    print("⬇️ Installing Playwright Chromium...")
+    try:
+        _sp.run(["playwright", "install", "chromium"], check=True, timeout=300)
+        print("✅ Playwright Chromium installed successfully")
+    except Exception as e:
+        print(f"⚠️ Playwright install failed: {e}")
+
+_ensure_chromium()
+
 # ── Flask App ────────────────────────────────────────────────────────────────
 app = Flask(__name__)
 # Signed cookie session — no filesystem dependency, Render-safe
