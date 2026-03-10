@@ -306,6 +306,46 @@ def index():
     return render_template("index.html")
 
 
+@app.route("/debug-playwright")
+def debug_playwright():
+    """Debug route to find Playwright executable on server."""
+    import glob
+    import shutil
+    results = {}
+
+    patterns = [
+        "/opt/render/.cache/ms-playwright/**/*chrome*",
+        "/opt/render/.cache/ms-playwright/**/*chromium*",
+        os.path.expanduser("~/.cache/ms-playwright/**/*chrome*"),
+    ]
+    found = []
+    for pattern in patterns:
+        matches = glob.glob(pattern, recursive=True)
+        found.extend(matches)
+
+    results["glob_matches"] = found[:30]
+    results["which_chrome"] = shutil.which("google-chrome")
+    results["which_chromium"] = shutil.which("chromium")
+    results["which_headless"] = shutil.which("chrome-headless-shell")
+
+    # List top-level playwright cache
+    import os
+    cache_dirs = []
+    for base in ["/opt/render/.cache/ms-playwright", os.path.expanduser("~/.cache/ms-playwright")]:
+        if os.path.exists(base):
+            for root, dirs, files in os.walk(base):
+                for f in files:
+                    fp = os.path.join(root, f)
+                    cache_dirs.append(fp)
+                    if len(cache_dirs) > 50:
+                        break
+                if len(cache_dirs) > 50:
+                    break
+    results["cache_files"] = cache_dirs
+
+    return jsonify(results)
+
+
 @app.route("/upload", methods=["POST"])
 def upload_resume():
     if "resume" not in request.files:
@@ -538,6 +578,44 @@ def clear_photo_session():
     session.modified = True
     return jsonify({"success": True})
 
+
+@app.route("/debug-chrome")
+def debug_chrome():
+    """Debug route to find Chrome/Playwright executables on Render."""
+    import glob
+    import shutil
+    import subprocess
+
+    results = {}
+
+    # Search all possible playwright cache locations
+    search_patterns = [
+        "/opt/render/.cache/ms-playwright/**/*chrome*",
+        "/opt/render/.cache/ms-playwright/**/*chromium*",
+        os.path.expanduser("~/.cache/ms-playwright/**/*chrome*"),
+        "/usr/bin/chrom*",
+        "/usr/local/bin/chrom*",
+    ]
+
+    found_files = []
+    for pattern in search_patterns:
+        matches = glob.glob(pattern, recursive=True)
+        found_files.extend(matches)
+
+    results["glob_matches"] = found_files[:50]
+
+    # Check which commands exist
+    for cmd in ["google-chrome", "google-chrome-stable", "chromium", "chromium-browser"]:
+        results[cmd] = shutil.which(cmd)
+
+    # List the playwright cache dir
+    try:
+        out = subprocess.check_output(["find", "/opt/render/.cache/ms-playwright", "-type", "f", "-name", "*chrome*"], text=True, timeout=10)
+        results["find_output"] = out.strip().split("\n")[:30]
+    except Exception as e:
+        results["find_error"] = str(e)
+
+    return jsonify(results)
 
 @app.route("/reset")
 def reset():
