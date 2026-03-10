@@ -363,6 +363,15 @@
     </div>
   </div>
 
+  <!-- Loading Overlay -->
+  <div class="loading-overlay d-none" id="loadingOverlay">
+    <div class="loading-box">
+      <div class="spinner-border text-light mb-3" style="width:3rem;height:3rem"></div>
+      <h5 class="text-white">Generating your resume…</h5>
+      <p class="text-white-50 small">The AI is crafting a unique design for you.</p>
+    </div>
+  </div>
+
   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
   <script>
     const RESUME_DATA = {{ resume_data | tojson }};
@@ -370,6 +379,278 @@
   <script src="{{ url_for('static', filename='js/script.js') }}"></script>
 
   <script>
+  // ── Collect current editor state into a data object ──────────────────────
+  function collectResumeData() {
+    const skills = [...document.querySelectorAll('.skill-input')]
+      .map(i => i.value.trim()).filter(Boolean);
+
+    const work_experience = [...document.querySelectorAll('.experience-item')].map(item => ({
+      title:            item.querySelector('[data-field="title"]')?.value || '',
+      company:          item.querySelector('[data-field="company"]')?.value || '',
+      duration:         item.querySelector('[data-field="duration"]')?.value || '',
+      responsibilities: (item.querySelector('[data-field="responsibilities"]')?.value || '')
+                          .split('\n').map(s => s.trim()).filter(Boolean)
+    }));
+
+    const education = [...document.querySelectorAll('.education-item')].map(item => ({
+      degree:      item.querySelector('[data-field="degree"]')?.value || '',
+      institution: item.querySelector('[data-field="institution"]')?.value || '',
+      year:        item.querySelector('[data-field="year"]')?.value || '',
+      gpa:         item.querySelector('[data-field="gpa"]')?.value || ''
+    }));
+
+    const projects = [...document.querySelectorAll('.project-item')].map(item => ({
+      name:         item.querySelector('[data-field="name"]')?.value || '',
+      description:  item.querySelector('[data-field="description"]')?.value || '',
+      technologies: (item.querySelector('[data-field="technologies"]')?.value || '')
+                      .split(',').map(s => s.trim()).filter(Boolean)
+    }));
+
+    const certifications = [...document.querySelectorAll('#certifications-container .cert-item input')]
+      .map(i => i.value.trim()).filter(Boolean);
+
+    return {
+      name:            document.getElementById('f-name')?.value || '',
+      email:           document.getElementById('f-email')?.value || '',
+      phone:           document.getElementById('f-phone')?.value || '',
+      linkedin:        document.getElementById('f-linkedin')?.value || '',
+      summary:         document.getElementById('f-summary')?.value || '',
+      skills, work_experience, education, projects, certifications
+    };
+  }
+
+  // ── Save ─────────────────────────────────────────────────────────────────
+  document.getElementById('saveBtn').addEventListener('click', async () => {
+    const btn = document.getElementById('saveBtn');
+    btn.disabled = true;
+    btn.textContent = '⏳ Saving…';
+    try {
+      const res  = await fetch('/save', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(collectResumeData())
+      });
+      const json = await res.json();
+      showStatus(json.success ? '✅ Saved!' : '❌ ' + json.error, json.success ? 'success' : 'error');
+    } catch (e) {
+      showStatus('❌ Save failed: ' + e.message, 'error');
+    } finally {
+      btn.disabled = false;
+      btn.textContent = '💾 Save Changes';
+    }
+  });
+
+  // ── Core generate function ────────────────────────────────────────────────
+  // After AI returns HTML we store it in sessionStorage and navigate to /preview.
+  // /preview renders it via Jinja srcdoc — but we intercept navigation to inject
+  // the HTML from sessionStorage if the server doesn't have it.
+  async function runGenerate(style) {
+    const overlay = document.getElementById('loadingOverlay');
+    overlay.classList.remove('d-none');
+
+    try {
+      // 1. Save current editor data first
+      const resumeData = collectResumeData();
+      await fetch('/save', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(resumeData)
+      });
+
+      // 2. Call generate-template
+      const res  = await fetch('/generate-template', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ style })
+      });
+      const json = await res.json();
+
+      if (!json.success) {
+        alert('Generation failed: ' + (json.error || 'Unknown error'));
+        return;
+      }
+
+      // 3. Store HTML in sessionStorage — preview.html reads this on load
+      sessionStorage.setItem('generated_html', json.html);
+      sessionStorage.setItem('candidate_name', resumeData.name || 'resume');
+
+      // 4. Navigate to preview — preview.html injects HTML from sessionStorage into iframe
+      window.location.href = '/preview';
+
+    } catch (e) {
+      alert('Error: ' + e.message);
+    } finally {
+      overlay.classList.add('d-none');
+    }
+  }
+
+  // ── Generate buttons ──────────────────────────────────────────────────────
+  document.getElementById('generateBtnPanel').addEventListener('click', () => {
+    const style = document.getElementById('styleSelect').value;
+    runGenerate(style);
+  });
+
+  document.getElementById('generateModalBtn').addEventListener('click', () => {
+    const modal = bootstrap.Modal.getInstance(document.getElementById('styleModal'));
+    if (modal) modal.hide();
+    const style = document.getElementById('styleSelectModal').value;
+    runGenerate(style);
+  });
+
+  // ── AI Improve buttons ────────────────────────────────────────────────────
+  document.querySelectorAll('.btn-ai-improve').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const section = btn.dataset.section;
+      const targetId = btn.dataset.target;
+      const expIdx = btn.dataset.targetExp;
+
+      let content = '';
+      if (targetId) {
+        content = document.getElementById(targetId)?.value || '';
+      } else if (expIdx !== undefined) {
+        const expItem = document.querySelectorAll('.experience-item')[expIdx];
+        content = expItem?.querySelector('[data-field="responsibilities"]')?.value || '';
+      }
+
+      if (!content.trim()) { alert('Nothing to improve — field is empty.'); return; }
+
+      btn.disabled = true;
+      btn.textContent = '⏳ Improving…';
+
+      try {
+        const res  = await fetch('/improve-section', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ section, content })
+        });
+        const json = await res.json();
+        if (json.success) {
+          if (targetId) {
+            document.getElementById(targetId).value = json.improved;
+          } else if (expIdx !== undefined) {
+            const expItem = document.querySelectorAll('.experience-item')[expIdx];
+            if (expItem) expItem.querySelector('[data-field="responsibilities"]').value = json.improved;
+          }
+          showStatus('✨ Section improved!', 'success');
+        } else {
+          alert('AI improve failed: ' + json.error);
+        }
+      } catch (e) {
+        alert('Error: ' + e.message);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = '✨ AI Improve';
+      }
+    });
+  });
+
+  // ── Completeness bar ──────────────────────────────────────────────────────
+  function updateCompleteness() {
+    const fields = [
+      document.getElementById('f-name')?.value,
+      document.getElementById('f-email')?.value,
+      document.getElementById('f-phone')?.value,
+      document.getElementById('f-summary')?.value,
+      document.querySelectorAll('.skill-input').length > 0 ? 'ok' : '',
+      document.querySelectorAll('.experience-item').length > 0 ? 'ok' : '',
+      document.querySelectorAll('.education-item').length > 0 ? 'ok' : '',
+    ];
+    const filled = fields.filter(f => f && f.trim()).length;
+    const pct    = Math.round((filled / fields.length) * 100);
+    document.getElementById('progressFill').style.width = pct + '%';
+    document.getElementById('progressLabel').textContent = `${pct}% complete (${filled}/${fields.length} sections)`;
+  }
+  document.addEventListener('input', updateCompleteness);
+  updateCompleteness();
+
+  // ── Status bar helper ─────────────────────────────────────────────────────
+  function showStatus(msg, type) {
+    const bar = document.getElementById('statusBar');
+    bar.textContent = msg;
+    bar.className = `status-bar ${type} mb-3`;
+    bar.classList.remove('d-none');
+    setTimeout(() => bar.classList.add('d-none'), 4000);
+  }
+
+  // ── Add buttons ───────────────────────────────────────────────────────────
+  function addSkill() {
+    const c = document.getElementById('skills-container');
+    const d = document.createElement('div');
+    d.className = 'skill-tag';
+    d.innerHTML = `<input type="text" class="skill-input" placeholder="New skill" />
+                   <button class="tag-remove" onclick="this.parentElement.remove()">×</button>`;
+    c.appendChild(d);
+    d.querySelector('input').focus();
+  }
+
+  function addExperience() {
+    const c   = document.getElementById('experience-container');
+    const idx = c.querySelectorAll('.experience-item').length;
+    const d   = document.createElement('div');
+    d.className = 'experience-item mb-3';
+    d.innerHTML = `
+      <div class="row g-2">
+        <div class="col-md-6"><input type="text" class="form-control editor-input" placeholder="Job Title" data-field="title" /></div>
+        <div class="col-md-6"><input type="text" class="form-control editor-input" placeholder="Company" data-field="company" /></div>
+        <div class="col-md-6"><input type="text" class="form-control editor-input" placeholder="Duration" data-field="duration" /></div>
+        <div class="col-12">
+          <div class="d-flex justify-content-between align-items-center mb-1">
+            <label class="form-label mb-0 small">Responsibilities</label>
+            <button class="btn btn-xs btn-danger-soft" onclick="this.closest('.experience-item').remove()">Remove</button>
+          </div>
+          <textarea class="form-control editor-input" data-field="responsibilities" rows="3" placeholder="• Led team..."></textarea>
+        </div>
+      </div>`;
+    c.appendChild(d);
+  }
+
+  function addEducation() {
+    const c = document.getElementById('education-container');
+    const d = document.createElement('div');
+    d.className = 'education-item mb-3';
+    d.innerHTML = `
+      <div class="row g-2">
+        <div class="col-md-6"><input type="text" class="form-control editor-input" placeholder="Degree" data-field="degree" /></div>
+        <div class="col-md-6"><input type="text" class="form-control editor-input" placeholder="Institution" data-field="institution" /></div>
+        <div class="col-md-4"><input type="text" class="form-control editor-input" placeholder="Year" data-field="year" /></div>
+        <div class="col-md-4"><input type="text" class="form-control editor-input" placeholder="GPA" data-field="gpa" /></div>
+        <div class="col-md-4 d-flex align-items-end">
+          <button class="btn btn-xs btn-danger-soft w-100" onclick="this.closest('.education-item').remove()">Remove</button>
+        </div>
+      </div>`;
+    c.appendChild(d);
+  }
+
+  function addProject() {
+    const c = document.getElementById('projects-container');
+    const d = document.createElement('div');
+    d.className = 'project-item mb-3';
+    d.innerHTML = `
+      <div class="row g-2">
+        <div class="col-md-6"><input type="text" class="form-control editor-input" placeholder="Project Name" data-field="name" /></div>
+        <div class="col-md-6"><input type="text" class="form-control editor-input" placeholder="Technologies (comma-separated)" data-field="technologies" /></div>
+        <div class="col-12">
+          <div class="d-flex justify-content-between align-items-center mb-1">
+            <label class="form-label mb-0 small">Description</label>
+            <button class="btn btn-xs btn-danger-soft" onclick="this.closest('.project-item').remove()">Remove</button>
+          </div>
+          <textarea class="form-control editor-input" data-field="description" rows="2" placeholder="Project description..."></textarea>
+        </div>
+      </div>`;
+    c.appendChild(d);
+  }
+
+  function addCertification() {
+    const c = document.getElementById('certifications-container');
+    const d = document.createElement('div');
+    d.className = 'cert-item mb-2 d-flex gap-2';
+    d.innerHTML = `
+      <input type="text" class="form-control editor-input" placeholder="Certification name..." />
+      <button class="btn btn-xs btn-danger-soft" onclick="this.closest('.cert-item').remove()">×</button>`;
+    c.appendChild(d);
+    d.querySelector('input').focus();
+  }
+
   // ── Photo Upload ──────────────────────────────────────────────────────────
   (function photoUpload() {
     const photoInput   = document.getElementById('photoInput');
@@ -396,10 +677,10 @@
       photoStatus.style.color = '#6c63ff';
 
       try {
-        const res = await fetch('/upload-photo', {
-          method: 'POST',
-          body: formData
-        });
+        // Clear old large session data first to avoid ERR_RESPONSE_HEADERS_TOO_BIG
+        await fetch('/clear-photo-session', { method: 'POST' }).catch(() => {});
+
+        const res  = await fetch('/upload-photo', { method: 'POST', body: formData });
         const json = await res.json();
         if (json.success) {
           photoStatus.textContent = '✅ Photo uploaded successfully!';
@@ -419,9 +700,7 @@
   document.querySelectorAll('.section-toggle').forEach(toggle => {
     toggle.addEventListener('change', function() {
       const target = document.getElementById(this.dataset.target);
-      if (target) {
-        target.style.display = this.checked ? '' : 'none';
-      }
+      if (target) target.style.display = this.checked ? '' : 'none';
     });
   });
 
@@ -429,17 +708,10 @@
   function addCustomSection() {
     const nameInput = document.getElementById('customSectionName');
     const name = nameInput.value.trim();
-    if (!name) {
-      alert('Please enter a section name.');
-      return;
-    }
+    if (!name) { alert('Please enter a section name.'); return; }
 
     const sectionId = 'section-custom-' + name.toLowerCase().replace(/\s+/g, '-');
-
-    if (document.getElementById(sectionId)) {
-      alert('Section already exists!');
-      return;
-    }
+    if (document.getElementById(sectionId)) { alert('Section already exists!'); return; }
 
     const section = document.createElement('div');
     section.className = 'editor-card mb-3';
@@ -455,62 +727,42 @@
           <button class="btn btn-xs btn-danger-soft align-self-start mt-1" onclick="this.closest('.custom-item').remove()">×</button>
         </div>
         <button class="btn btn-xs btn-add mt-2" onclick="addCustomItem('${sectionId}-container', '${name}')">+ Add Item</button>
-      </div>
-    `;
-
+      </div>`;
     document.getElementById('custom-sections-container').appendChild(section);
 
-    const togglesContainer = document.getElementById('sectionToggles');
     const toggleItem = document.createElement('div');
     toggleItem.className = 'section-toggle-item';
     toggleItem.id = `toggle-${sectionId}`;
     toggleItem.innerHTML = `
       <span>📝 ${name}</span>
-      <input type="checkbox" class="section-toggle" data-target="${sectionId}" checked />
-    `;
-    togglesContainer.appendChild(toggleItem);
-
+      <input type="checkbox" class="section-toggle" data-target="${sectionId}" checked />`;
+    document.getElementById('sectionToggles').appendChild(toggleItem);
     toggleItem.querySelector('.section-toggle').addEventListener('change', function() {
-      const target = document.getElementById(this.dataset.target);
-      if (target) target.style.display = this.checked ? '' : 'none';
+      const t = document.getElementById(this.dataset.target);
+      if (t) t.style.display = this.checked ? '' : 'none';
     });
 
     nameInput.value = '';
-
-    const bar = document.getElementById('statusBar');
-    bar.textContent = `✅ "${name}" section added!`;
-    bar.className = 'status-bar success mb-3';
-    bar.classList.remove('d-none');
-    setTimeout(() => bar.classList.add('d-none'), 3000);
+    showStatus(`✅ "${name}" section added!`, 'success');
   }
 
-  // ── Add Item inside Custom Section ───────────────────────────────────────
   function addCustomItem(containerId, sectionName) {
     const container = document.getElementById(containerId);
     const item = document.createElement('div');
     item.className = 'custom-item mb-2 d-flex gap-2';
     item.innerHTML = `
       <textarea class="form-control editor-input" rows="2" placeholder="Enter content for ${sectionName}..."></textarea>
-      <button class="btn btn-xs btn-danger-soft align-self-start mt-1" onclick="this.closest('.custom-item').remove()">×</button>
-    `;
+      <button class="btn btn-xs btn-danger-soft align-self-start mt-1" onclick="this.closest('.custom-item').remove()">×</button>`;
     container.insertBefore(item, container.lastElementChild);
   }
 
-  // ── Remove Custom Section ─────────────────────────────────────────────────
   function removeCustomSection(sectionId, name) {
     if (!confirm(`Remove "${name}" section?`)) return;
-    const section = document.getElementById(sectionId);
-    if (section) section.remove();
-    const toggle = document.getElementById(`toggle-${sectionId}`);
-    if (toggle) toggle.remove();
-
-    const bar = document.getElementById('statusBar');
-    bar.textContent = `🗑 "${name}" section removed.`;
-    bar.className = 'status-bar info mb-3';
-    bar.classList.remove('d-none');
-    setTimeout(() => bar.classList.add('d-none'), 3000);
+    document.getElementById(sectionId)?.remove();
+    document.getElementById(`toggle-${sectionId}`)?.remove();
+    showStatus(`🗑 "${name}" section removed.`, 'info');
   }
   </script>
 
 </body>
-</html>S
+</html>
