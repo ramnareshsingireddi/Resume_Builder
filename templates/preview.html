@@ -20,12 +20,11 @@
     <div class="toolbar-actions d-flex gap-2">
       <a href="/editor" class="btn btn-sm btn-outline-light">← Back to Editor</a>
       <button class="btn btn-sm btn-outline-light" onclick="regenerate()">🔄 Regenerate</button>
-      <a href="/download-pdf" class="btn btn-sm btn-download">⬇️ Download PDF</a>
+      <button class="btn btn-sm btn-download" id="downloadBtn" onclick="downloadPDF()">⬇️ Download PDF</button>
     </div>
   </div>
 
   <div class="preview-container">
-    <!-- ── Controls Bar ── -->
     <div class="preview-controls">
       <div class="d-flex align-items-center gap-3">
         <span class="text-muted small">Preview Mode:</span>
@@ -42,15 +41,10 @@
       </div>
     </div>
 
-    <!-- ── Resume Preview Frame ── -->
     <div class="preview-wrapper" id="previewWrapper">
       <div class="preview-frame" id="previewFrame">
-        <iframe
-          id="resumeFrame"
-          srcdoc="{{ generated_html | e }}"
-          style="width:100%; height:100%; border:none;"
-          title="Resume Preview"
-        ></iframe>
+        <!-- srcdoc is set by JS below from sessionStorage — not Jinja -->
+        <iframe id="resumeFrame" style="width:100%; height:100%; border:none;" title="Resume Preview"></iframe>
       </div>
     </div>
   </div>
@@ -93,6 +87,117 @@
   </div>
 
   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
-  <script src="{{ url_for('static', filename='js/script.js') }}"></script>
+
+  <script>
+    // ── Load HTML from sessionStorage into iframe on page load ───────────────
+    // This is the KEY fix: we never rely on Jinja/server to pass the HTML.
+    // editor.html stores the HTML in sessionStorage before navigating here.
+    const _frame = document.getElementById('resumeFrame');
+
+    function loadPreview(html) {
+      if (html && html.trim().length > 100) {
+        _frame.srcdoc = html;
+      } else {
+        _frame.srcdoc = `<html><body style="font-family:sans-serif;padding:40px;color:#666">
+          <h3>⚠️ No resume found</h3>
+          <p>Please go back to the editor and click "Generate AI Template".</p>
+          <a href="/editor">← Back to Editor</a>
+        </body></html>`;
+      }
+    }
+
+    // Load on page open
+    const storedHTML = sessionStorage.getItem('generated_html') || '';
+    loadPreview(storedHTML);
+
+    // ── Download PDF ─────────────────────────────────────────────────────────
+    async function downloadPDF() {
+      const html = sessionStorage.getItem('generated_html') || _frame.getAttribute('srcdoc') || '';
+      if (!html || html.length < 100) {
+        alert('No resume found. Please generate a template first.');
+        return;
+      }
+
+      const btn = document.getElementById('downloadBtn');
+      btn.disabled = true;
+      btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Generating…';
+
+      try {
+        const candidateName = sessionStorage.getItem('candidate_name') || 'resume';
+
+        const res = await fetch('/download-pdf', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ html, name: candidateName })
+        });
+
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({ error: res.statusText }));
+          alert('PDF generation failed: ' + (err.error || res.statusText));
+          return;
+        }
+
+        const blob = await res.blob();
+        const url  = URL.createObjectURL(blob);
+        const a    = document.createElement('a');
+        a.href = url;
+        a.download = (candidateName).replace(/\s+/g, '_') + '_resume.pdf';
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+
+      } catch (err) {
+        alert('Download failed: ' + err.message);
+      } finally {
+        btn.disabled = false;
+        btn.innerHTML = '⬇️ Download PDF';
+      }
+    }
+
+    // ── Regenerate ───────────────────────────────────────────────────────────
+    function regenerate() {
+      new bootstrap.Modal(document.getElementById('regenModal')).show();
+    }
+
+    document.getElementById('regenConfirmBtn').addEventListener('click', async () => {
+      const style = document.getElementById('regenStyle').value;
+      bootstrap.Modal.getInstance(document.getElementById('regenModal')).hide();
+      document.getElementById('loadingOverlay').classList.remove('d-none');
+      try {
+        const res  = await fetch('/generate-template', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ style })
+        });
+        const json = await res.json();
+        if (!json.success) { alert('Failed: ' + (json.error || 'Unknown')); return; }
+        sessionStorage.setItem('generated_html', json.html);
+        loadPreview(json.html);
+      } catch (e) {
+        alert('Error: ' + e.message);
+      } finally {
+        document.getElementById('loadingOverlay').classList.add('d-none');
+      }
+    });
+
+    // ── Preview mode ─────────────────────────────────────────────────────────
+    function setPreviewMode(mode, btn) {
+      document.querySelectorAll('.btn-group .btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      const f = document.getElementById('previewFrame');
+      f.style.maxWidth = mode === 'desktop' ? '' : mode === 'tablet' ? '768px' : '794px';
+      f.style.margin   = mode === 'desktop' ? '' : '0 auto';
+    }
+
+    // ── Zoom ─────────────────────────────────────────────────────────────────
+    document.getElementById('zoomRange').addEventListener('input', function () {
+      document.getElementById('zoomLabel').textContent = this.value + '%';
+      _frame.style.transform       = `scale(${this.value / 100})`;
+      _frame.style.transformOrigin = 'top left';
+      _frame.style.width           = `${10000 / this.value}%`;
+    });
+  </script>
+
 </body>
 </html>
