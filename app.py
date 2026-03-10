@@ -184,12 +184,7 @@ def html_to_pdf_bytes(html_content: str) -> bytes:
         )
 
     if not executable:
-        # Last resort: WeasyPrint
-        try:
-            from weasyprint import HTML as WeasyprintHTML
-            return WeasyprintHTML(string=html_content).write_pdf()
-        except Exception as e:
-            raise RuntimeError(f"No PDF engine available: {e}")
+        raise RuntimeError(f"No chromium executable found. Searched: {patterns}")
 
     # Write HTML to temp file
     with tempfile.NamedTemporaryFile(suffix=".html", delete=False, mode="w", encoding="utf-8") as f:
