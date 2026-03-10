@@ -148,34 +148,54 @@ Content: {current_content}"""
 def html_to_pdf_bytes(html_content: str) -> bytes:
     """
     Convert HTML to PDF using Playwright.
-    Tries multiple launch strategies to work on Render and locally.
+    Works on Render by pointing directly to the headless shell executable.
     """
     from playwright.sync_api import sync_playwright
+    import glob
     import shutil
 
-    launch_options = {
-        "args": [
-            "--no-sandbox",
-            "--disable-setuid-sandbox",
-            "--disable-dev-shm-usage",
-            "--disable-gpu",
-            "--no-zygote",
-            "--single-process",
-        ]
-    }
+    args = [
+        "--no-sandbox",
+        "--disable-setuid-sandbox",
+        "--disable-dev-shm-usage",
+        "--disable-gpu",
+        "--no-zygote",
+        "--single-process",
+    ]
 
-    # On Render, try to find system chrome/chromium
-    system_chrome = (
-        shutil.which("google-chrome") or
-        shutil.which("google-chrome-stable") or
-        shutil.which("chromium") or
-        shutil.which("chromium-browser")
-    )
-    if system_chrome:
-        launch_options["executable_path"] = system_chrome
+    # Find the executable — Playwright may install headless shell or full chrome
+    executable = None
+
+    # 1. Check known Render cache paths for headless shell
+    patterns = [
+        "/opt/render/.cache/ms-playwright/chromium_headless_shell-*/chrome-headless-shell-linux64/chrome-headless-shell",
+        "/opt/render/.cache/ms-playwright/chromium-*/chrome-linux64/chrome",
+        "/opt/render/.cache/ms-playwright/chromium-*/chrome-linux/chrome",
+        # Local/dev paths
+        os.path.expanduser("~/.cache/ms-playwright/chromium_headless_shell-*/chrome-headless-shell-linux64/chrome-headless-shell"),
+        os.path.expanduser("~/.cache/ms-playwright/chromium-*/chrome-linux64/chrome"),
+    ]
+    for pattern in patterns:
+        matches = glob.glob(pattern)
+        if matches:
+            executable = matches[0]
+            break
+
+    # 2. Fall back to system chrome
+    if not executable:
+        executable = (
+            shutil.which("google-chrome-stable") or
+            shutil.which("google-chrome") or
+            shutil.which("chromium-browser") or
+            shutil.which("chromium")
+        )
+
+    launch_kwargs = {"args": args}
+    if executable:
+        launch_kwargs["executable_path"] = executable
 
     with sync_playwright() as p:
-        browser = p.chromium.launch(**launch_options)
+        browser = p.chromium.launch(**launch_kwargs)
         page = browser.new_page()
         page.set_content(html_content, wait_until="networkidle")
         pdf_bytes = page.pdf(
