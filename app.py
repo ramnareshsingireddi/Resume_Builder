@@ -1,30 +1,19 @@
-
-
 import os
-import sys
+import io
 import json
 import uuid
-import tempfile
-import requests
 import re
 import base64
-from flask_session import Session
+import requests
 from flask import (
-    Flask,
-    render_template,
-    request,
-    redirect,
-    url_for,
-    session,
-    jsonify,
-    send_file,
-    flash,
+    Flask, render_template, request, redirect,
+    url_for, session, jsonify, send_file, flash,
 )
 from werkzeug.utils import secure_filename
 import pdfplumber
 
 # ── Groq API ────────────────────────────────────────────────────────────────
-GROQ_API_KEY =  os.environ.get("GROQ_API_KEY", "")
+GROQ_API_KEY = os.environ.get("GROQ_API_KEY", "")
 MODEL = "meta-llama/llama-4-scout-17b-16e-instruct"
 BASE_URL = "https://api.groq.com/openai/v1/chat/completions"
 
@@ -32,18 +21,17 @@ BASE_URL = "https://api.groq.com/openai/v1/chat/completions"
 def call_groq(prompt: str, max_tokens: int = 4000) -> str:
     headers = {
         "Authorization": f"Bearer {GROQ_API_KEY}",
-        "Content-Type": "application/json"
+        "Content-Type": "application/json",
     }
     payload = {
         "model": MODEL,
         "messages": [{"role": "user", "content": prompt}],
         "max_tokens": max_tokens,
-        "temperature": 0.7
+        "temperature": 0.7,
     }
     response = requests.post(BASE_URL, headers=headers, json=payload, timeout=60)
     response.raise_for_status()
-    data = response.json()
-    return data["choices"][0]["message"]["content"]
+    return response.json()["choices"][0]["message"]["content"]
 
 
 def extract_resume_data(resume_text: str) -> dict:
@@ -61,8 +49,7 @@ IMPORTANT: Return only pure JSON. No markdown. No code fences. No extra text. No
 Resume text:
 {resume_text}"""
 
-    raw = call_groq(prompt, max_tokens=3000)
-    raw = raw.strip()
+    raw = call_groq(prompt, max_tokens=3000).strip()
 
     if "```json" in raw:
         raw = raw.split("```json")[1].split("```")[0].strip()
@@ -74,34 +61,28 @@ Resume text:
     if start != -1 and end > start:
         raw = raw[start:end]
 
-    raw = re.sub(r',\s*}', '}', raw)
-    raw = re.sub(r',\s*]', ']', raw)
+    raw = re.sub(r",\s*}", "}", raw)
+    raw = re.sub(r",\s*]", "]", raw)
 
     try:
         return json.loads(raw)
     except json.JSONDecodeError as e:
-        print(f"JSON parse error: {e}")
-        print(f"Raw response: {raw[:500]}")
+        print(f"JSON parse error: {e}\nRaw: {raw[:500]}")
         return {
-            "name": "",
-            "email": "",
-            "phone": "",
-            "summary": "",
-            "skills": [],
-            "education": [],
-            "work_experience": [],
-            "projects": [],
-            "certifications": []
+            "name": "", "email": "", "phone": "", "summary": "",
+            "skills": [], "education": [], "work_experience": [],
+            "projects": [], "certifications": [],
         }
 
 
-def generate_resume_template(resume_data: dict, style_preference: str = "modern", photo_base64: str = None) -> str:
+def generate_resume_template(
+    resume_data: dict, style_preference: str = "modern", photo_base64: str = None
+) -> str:
     data_str = json.dumps(resume_data, indent=2)
-
     photo_instruction = ""
     photo_html = ""
     if photo_base64:
-        photo_instruction = "8. Include the user photo in the top section of the resume using this exact img tag: <img src='PHOTO_PLACEHOLDER' class='resume-photo' />"
+        photo_instruction = "8. Include the user photo in the top section using: <img src='PHOTO_PLACEHOLDER' class='resume-photo' />"
         photo_html = f"data:image/jpeg;base64,{photo_base64}"
 
     prompt = f"""You are an expert UI/UX designer and HTML/CSS developer specializing in beautiful resume templates.
@@ -115,16 +96,18 @@ RULES:
 6. Make it print-friendly with @media print CSS.
 7. Use the EXACT data provided — do not invent information.
 {photo_instruction}
-9. If a section has no data, hide it completely using display:none — do NOT leave empty space.
+9. If a section has no data, hide it completely using display:none.
 10. Use creative accent colors, not just black and white.
-11. Style the photo as a circular profile image if included: .resume-photo {{ width:120px; height:120px; border-radius:50%; object-fit:cover; border: 3px solid accent-color; }}
-12. CRITICAL: Do NOT add unnecessary blank spaces, empty divs, or extra padding between sections.
-13. CRITICAL: Every section must be compact and tight — no wasted whitespace anywhere.
-14. CRITICAL: If a list or section is empty, completely hide it using display:none — do not render it at all.
-15. CRITICAL: Use consistent spacing — maximum 16px gap between sections.
-16. CRITICAL: All project cards must be compact — no extra margins or padding inside project items.
-17. CRITICAL: The final resume must fit cleanly on 1-2 pages with zero blank areas.
-18. CRITICAL: Never leave empty space between project items or any other repeated elements.
+11. Style the photo as a circular profile image: .resume-photo {{ width:120px; height:120px; border-radius:50%; object-fit:cover; border: 3px solid accent-color; }}
+12. CRITICAL: No unnecessary blank spaces, empty divs, or extra padding between sections.
+13. CRITICAL: Every section must be compact and tight.
+14. CRITICAL: Empty sections must be hidden with display:none.
+15. CRITICAL: Maximum 16px gap between sections.
+16. CRITICAL: Project cards must be compact.
+17. CRITICAL: The final resume must fit cleanly on 1-2 pages.
+18. CRITICAL: Never leave empty space between repeated elements.
+19. CRITICAL: Do NOT use any <img> tags except for the profile photo (PHOTO_PLACEHOLDER). No icons, no decorative images, no external image URLs. Use CSS shapes, Unicode characters, or emoji for decorative elements instead.
+20. CRITICAL: Do NOT use any external URLs for images (no unsplash, no picsum, no placeholder.com, no lorempixel). If you need icons use Unicode/emoji only.
 
 Style direction: {style_preference}
 
@@ -133,22 +116,20 @@ Resume data:
 
 Return only the complete HTML document."""
 
-    html = call_groq(prompt, max_tokens=4000)
-    html = html.strip()
+    html = call_groq(prompt, max_tokens=4000).strip()
 
     if "```html" in html:
         html = html.split("```html")[1].split("```")[0].strip()
     elif "```" in html:
-        parts = html.split("```")
-        for part in parts:
-            if part.strip().startswith("<!DOCTYPE") or part.strip().startswith("<html"):
-                html = part.strip()
+        for part in html.split("```"):
+            p = part.strip()
+            if p.startswith("<!DOCTYPE") or p.startswith("<html"):
+                html = p
                 break
             elif part.startswith("html"):
                 html = part[4:].strip()
                 break
 
-    # Replace photo placeholder with actual base64 image
     if photo_base64:
         html = html.replace("PHOTO_PLACEHOLDER", photo_html)
 
@@ -164,21 +145,67 @@ Content: {current_content}"""
     return call_groq(prompt, max_tokens=800)
 
 
+def html_to_pdf_bytes(html_content: str) -> bytes:
+    """
+    Convert HTML to PDF using Playwright (Chromium headless).
+    Renders Google Fonts, CSS layouts, and images correctly.
+    Requires: pip install playwright && playwright install chromium
+    On Render: add 'playwright install chromium' to your build command.
+    """
+    from playwright.sync_api import sync_playwright
+
+    with sync_playwright() as p:
+        browser = p.chromium.launch()
+        page = browser.new_page()
+        page.set_content(html_content, wait_until="networkidle")
+        pdf_bytes = page.pdf(
+            format="A4",
+            print_background=True,
+            margin={"top": "0", "right": "0", "bottom": "0", "left": "0"},
+        )
+        browser.close()
+
+    return pdf_bytes
+
+
 # ── Flask App ────────────────────────────────────────────────────────────────
 app = Flask(__name__)
-app.secret_key = "my-super-secret-key-12345"
-app.config["SESSION_TYPE"] = "filesystem"
-app.config["SESSION_FILE_DIR"] = os.path.join(os.path.dirname(__file__), "flask_session")
-app.config["SESSION_PERMANENT"] = False
+# Signed cookie session — no filesystem dependency, Render-safe
+app.secret_key = os.environ.get("SECRET_KEY", "resumeai-fresh-key-v3-2026")
+
+# Override session interface to silently drop bad/oversized cookies
+from flask.sessions import SecureCookieSessionInterface
+class SafeSessionInterface(SecureCookieSessionInterface):
+    def open_session(self, app, request):
+        try:
+            return super().open_session(app, request)
+        except Exception:
+            return self.session_class()
+app.session_interface = SafeSessionInterface()
 app.config["MAX_CONTENT_LENGTH"] = 16 * 1024 * 1024
-Session(app)
+
+# Limit session cookie size — never store large data in session
+# Only store small IDs: resume_data (JSON ~2KB max), photo_id, preview_id
+app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
+app.config["SESSION_COOKIE_HTTPONLY"] = True
+
+# Server-side in-memory store for generated HTML (avoids 4KB cookie limit)
+# Key: preview_id (short uuid), Value: html string
+_preview_store = {}
+
+# Server-side store for uploaded photos (base64 too large for cookies)
+# Key: photo_id (short uuid), Value: base64 string
+_photo_store = {}
+
+# Server-side store for resume data (JSON can exceed 4KB cookie limit)
+# Key: session_id (uuid), Value: resume dict
+_resume_store = {}
+
 UPLOAD_FOLDER = os.path.join(os.path.dirname(__file__), "uploads")
 ALLOWED_EXTENSIONS = {"pdf"}
-ALLOWED_IMAGE_EXTENSIONS = {"png", "jpg", "jpeg", "webp"}
+ALLOWED_IMAGE_EXTENSIONS = {"png", "jpg", "jpeg", "webp", "heic", "heif", "bmp", "gif", "tiff", "tif"}
 
 app.config["UPLOAD_FOLDER"] = UPLOAD_FOLDER
-app.config["MAX_CONTENT_LENGTH"] = 16 * 1024 * 1024
-
 os.makedirs(UPLOAD_FOLDER, exist_ok=True)
 
 
@@ -189,8 +216,7 @@ def allowed_file(filename: str) -> bool:
 def allowed_image(filename: str) -> bool:
     return "." in filename and filename.rsplit(".", 1)[1].lower() in ALLOWED_IMAGE_EXTENSIONS
 
-ALLOWED_EXTENSIONS = {"pdf"}
-ALLOWED_IMAGE_EXTENSIONS = {"png", "jpg", "jpeg", "webp"}
+
 def extract_text_from_pdf(filepath: str) -> str:
     text_parts = []
     with pdfplumber.open(filepath) as pdf:
@@ -201,14 +227,39 @@ def extract_text_from_pdf(filepath: str) -> str:
     return "\n\n".join(text_parts)
 
 
-def html_to_pdf_bytes(html_content: str) -> bytes:
+# ── Session guard: strip large keys before every response ───────────────────
+@app.before_request
+def purge_large_session_keys():
+    """Remove any large data from session cookie on every request.
+    If the cookie is corrupt/oversized, wipe it entirely and start fresh."""
     try:
-        from weasyprint import HTML
-        pdf_bytes = HTML(string=html_content).write_pdf()
-        return pdf_bytes
-    except Exception as e:
-        raise RuntimeError(f"PDF generation failed: {e}")
+        changed = False
+        for key in ("photo_base64", "generated_html", "resume_data", "uploaded_filename"):
+            if key in session:
+                session.pop(key)
+                changed = True
+        # Also nuke if total cookie data is suspiciously large
+        import json as _json
+        try:
+            size = len(_json.dumps(dict(session)))
+        except Exception:
+            size = 9999
+        if size > 3000:
+            sid        = session.get("sid", "")
+            photo_id   = session.get("photo_id", "")
+            preview_id = session.get("preview_id", "")
+            session.clear()
+            if sid:        session["sid"]        = sid
+            if photo_id:   session["photo_id"]   = photo_id
+            if preview_id: session["preview_id"] = preview_id
+            changed = True
+        if changed:
+            session.modified = True
+    except Exception:
+        session.clear()
+        session.modified = True
 
+# ── Routes ───────────────────────────────────────────────────────────────────
 
 @app.route("/")
 def index():
@@ -241,8 +292,9 @@ def upload_resume():
             return redirect(url_for("index"))
 
         structured_data = extract_resume_data(resume_text)
-        session["resume_data"] = structured_data
-        session["uploaded_filename"] = filename
+        sid = session.get("sid") or str(uuid.uuid4())[:16]
+        session["sid"] = sid
+        _resume_store[sid] = structured_data
         flash("Resume uploaded and parsed successfully!", "success")
         return redirect(url_for("editor"))
 
@@ -259,19 +311,53 @@ def upload_resume():
 @app.route("/upload-photo", methods=["POST"])
 def upload_photo():
     if "photo" not in request.files:
-        return jsonify({"error": "No photo uploaded"}), 400
+        return jsonify({"error": "No photo in request"}), 400
 
     photo = request.files["photo"]
-    if photo.filename == "":
+    if not photo or photo.filename == "":
         return jsonify({"error": "No photo selected"}), 400
 
-    if not allowed_image(photo.filename):
-        return jsonify({"error": "Only PNG, JPG, JPEG, WEBP allowed"}), 400
+    # Accept any image/* MIME type OR known extensions
+    mime = photo.content_type or ""
+    ext  = photo.filename.rsplit(".", 1)[-1].lower() if "." in photo.filename else ""
+    if not (mime.startswith("image/") or ext in ALLOWED_IMAGE_EXTENSIONS):
+        return jsonify({"error": f"Unsupported file type: {ext or mime}. Use JPG, PNG, WEBP, etc."}), 400
 
     try:
         photo_bytes = photo.read()
+        if len(photo_bytes) == 0:
+            return jsonify({"error": "File is empty"}), 400
+        if len(photo_bytes) > 10 * 1024 * 1024:
+            return jsonify({"error": "Photo too large. Max 10MB."}), 400
+
+        # Resize large images to max 400x400 to keep base64 small
+        try:
+            from PIL import Image
+            import io as _io
+            img = Image.open(_io.BytesIO(photo_bytes))
+            img = img.convert("RGB")
+            img.thumbnail((400, 400), Image.LANCZOS)
+            buf = _io.BytesIO()
+            img.save(buf, format="JPEG", quality=85)
+            photo_bytes = buf.getvalue()
+        except Exception:
+            pass  # If PIL fails, use original bytes
+
         photo_base64 = base64.b64encode(photo_bytes).decode("utf-8")
-        session["photo_base64"] = photo_base64
+
+        # Store in server memory (not session cookie — too large)
+        photo_id = str(uuid.uuid4())[:12]
+        _photo_store[photo_id] = photo_base64
+        if len(_photo_store) > 50:
+            oldest = next(iter(_photo_store))
+            del _photo_store[oldest]
+
+        # Clear any old large data that might bloat the session cookie
+        session.pop("photo_base64", None)
+        session.pop("generated_html", None)
+
+        # Store only the small ID in session cookie
+        session["photo_id"] = photo_id
         session.modified = True
         return jsonify({"success": True, "message": "Photo uploaded successfully!"})
     except Exception as e:
@@ -280,11 +366,12 @@ def upload_photo():
 
 @app.route("/editor")
 def editor():
-    resume_data = session.get("resume_data")
+    sid = session.get("sid", "")
+    resume_data = _resume_store.get(sid)
     if not resume_data:
         flash("Please upload a resume first.", "warning")
         return redirect(url_for("index"))
-    has_photo = "photo_base64" in session
+    has_photo = "photo_id" in session
     return render_template("editor.html", resume_data=resume_data, has_photo=has_photo)
 
 
@@ -294,7 +381,9 @@ def save_resume():
         data = request.get_json()
         if not data:
             return jsonify({"error": "No data received"}), 400
-        session["resume_data"] = data
+        sid = session.get("sid") or str(uuid.uuid4())[:16]
+        session["sid"] = sid
+        _resume_store[sid] = data
         session.modified = True
         return jsonify({"success": True, "message": "Resume data saved."})
     except Exception as e:
@@ -303,56 +392,83 @@ def save_resume():
 
 @app.route("/generate-template", methods=["POST"])
 def generate_template():
-    resume_data = session.get("resume_data")
+    sid = session.get("sid", "")
+    resume_data = _resume_store.get(sid)
     if not resume_data:
         return jsonify({"error": "No resume data found. Please upload first."}), 400
 
     try:
         body = request.get_json() or {}
         style = body.get("style", "modern")
-        photo_base64 = session.get("photo_base64", None)
-        html_template = generate_resume_template(resume_data, style_preference=style, photo_base64=photo_base64)
-        session["generated_html"] = html_template
+        photo_id = session.get("photo_id", None)
+        photo_base64 = _photo_store.get(photo_id) if photo_id else None
+        html_template = generate_resume_template(
+            resume_data, style_preference=style, photo_base64=photo_base64
+        )
+        # Store in server memory with a short ID (avoids 4KB session cookie limit)
+        preview_id = str(uuid.uuid4())[:12]
+        _preview_store[preview_id] = html_template
+        # Keep only last 20 previews to avoid memory bloat
+        if len(_preview_store) > 20:
+            oldest = next(iter(_preview_store))
+            del _preview_store[oldest]
+        session["preview_id"] = preview_id
         session.modified = True
-        return jsonify({"success": True, "html": html_template})
+        return jsonify({"success": True, "html": html_template, "preview_id": preview_id})
     except Exception as e:
         return jsonify({"error": str(e)}), 500
 
 
 @app.route("/preview")
 def preview():
-    generated_html = session.get("generated_html")
-    if not generated_html:
-        flash("Please generate a template first.", "warning")
-        return redirect(url_for("editor"))
+    preview_id = session.get("preview_id", "")
+    generated_html = _preview_store.get(preview_id, "")
     return render_template("preview.html", generated_html=generated_html)
 
 
-@app.route("/download-pdf")
+@app.route("/preview-client")
+def preview_client():
+    return redirect(url_for("preview"))
+
+@app.route("/debug-preview")
+def debug_preview():
+    preview_id = session.get("preview_id", "MISSING")
+    html = _preview_store.get(preview_id, "")
+    return jsonify({
+        "preview_id": preview_id,
+        "store_keys": list(_preview_store.keys()),
+        "html_length": len(html),
+        "session_keys": list(session.keys()),
+    })
+
+
+@app.route("/download-pdf", methods=["POST"])
 def download_pdf():
-    generated_html = session.get("generated_html")
-    if not generated_html:
-        flash("No generated resume found. Please generate a template first.", "warning")
-        return redirect(url_for("editor"))
-
+    """
+    POST { "html": "...", "name": "..." }
+    Generates PDF with Playwright and streams it back.
+    Zero session or disk storage required — fully Render-safe.
+    """
     try:
-        pdf_bytes = html_to_pdf_bytes(generated_html)
-        tmp = tempfile.NamedTemporaryFile(delete=False, suffix=".pdf")
-        tmp.write(pdf_bytes)
-        tmp.close()
+        body = request.get_json(silent=True) or {}
+        generated_html = body.get("html", "")
+        candidate_name = (body.get("name", "resume") or "resume").strip()
 
-        resume_data = session.get("resume_data", {})
-        candidate_name = resume_data.get("name", "resume").replace(" ", "_")
+        if not generated_html:
+            return jsonify({"error": "No HTML provided"}), 400
+
+        pdf_bytes = html_to_pdf_bytes(generated_html)
+        buf = io.BytesIO(pdf_bytes)
+        buf.seek(0)
 
         return send_file(
-            tmp.name,
+            buf,
             as_attachment=True,
-            download_name=f"{candidate_name}_resume.pdf",
+            download_name=f"{candidate_name.replace(' ', '_')}_resume.pdf",
             mimetype="application/pdf",
         )
     except Exception as e:
-        flash(f"PDF generation failed: {str(e)}", "danger")
-        return redirect(url_for("preview"))
+        return jsonify({"error": f"PDF generation failed: {str(e)}"}), 500
 
 
 @app.route("/improve-section", methods=["POST"])
@@ -363,11 +479,24 @@ def improve_section():
         content = body.get("content", "")
         if not section or not content:
             return jsonify({"error": "section and content are required"}), 400
-
         improved = improve_resume_section(section, content)
         return jsonify({"success": True, "improved": improved})
     except Exception as e:
         return jsonify({"error": str(e)}), 500
+
+
+@app.route("/clear-photo-session", methods=["POST"])
+def clear_photo_session():
+    """Clear session keeping only tiny ID keys — removes any old bloated data."""
+    sid        = session.get("sid", "")
+    photo_id   = session.get("photo_id", "")
+    preview_id = session.get("preview_id", "")
+    session.clear()
+    if sid:        session["sid"]        = sid
+    if photo_id:   session["photo_id"]   = photo_id
+    if preview_id: session["preview_id"] = preview_id
+    session.modified = True
+    return jsonify({"success": True})
 
 
 @app.route("/reset")
