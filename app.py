@@ -147,15 +147,35 @@ Content: {current_content}"""
 
 def html_to_pdf_bytes(html_content: str) -> bytes:
     """
-    Convert HTML to PDF using Playwright (Chromium headless).
-    Renders Google Fonts, CSS layouts, and images correctly.
-    Requires: pip install playwright && playwright install chromium
-    On Render: add 'playwright install chromium' to your build command.
+    Convert HTML to PDF using Playwright.
+    Tries multiple launch strategies to work on Render and locally.
     """
     from playwright.sync_api import sync_playwright
+    import shutil
+
+    launch_options = {
+        "args": [
+            "--no-sandbox",
+            "--disable-setuid-sandbox",
+            "--disable-dev-shm-usage",
+            "--disable-gpu",
+            "--no-zygote",
+            "--single-process",
+        ]
+    }
+
+    # On Render, try to find system chrome/chromium
+    system_chrome = (
+        shutil.which("google-chrome") or
+        shutil.which("google-chrome-stable") or
+        shutil.which("chromium") or
+        shutil.which("chromium-browser")
+    )
+    if system_chrome:
+        launch_options["executable_path"] = system_chrome
 
     with sync_playwright() as p:
-        browser = p.chromium.launch()
+        browser = p.chromium.launch(**launch_options)
         page = browser.new_page()
         page.set_content(html_content, wait_until="networkidle")
         pdf_bytes = page.pdf(
