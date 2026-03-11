@@ -313,20 +313,18 @@ def extract_text_from_pdf(filepath: str) -> str:
 # ── Session guard: strip large keys before every response ───────────────────
 @app.before_request
 def purge_large_session_keys():
-    """Remove any large data from session cookie on every request.
-    If the cookie is corrupt/oversized, wipe it entirely and start fresh."""
+    """Remove any large data from session cookie on every request."""
     try:
-        changed = False
         for key in ("photo_base64", "generated_html", "resume_data", "uploaded_filename"):
-            if key in session:
-                session.pop(key)
-                changed = True
-        # Also nuke if total cookie data is suspiciously large
+            session.pop(key, None)
+
+        # Check cookie size — keep only tiny keys if too large
         import json as _json
         try:
             size = len(_json.dumps(dict(session)))
         except Exception:
             size = 9999
+
         if size > 3000:
             sid        = session.get("sid", "")
             photo_id   = session.get("photo_id", "")
@@ -335,12 +333,15 @@ def purge_large_session_keys():
             if sid:        session["sid"]        = sid
             if photo_id:   session["photo_id"]   = photo_id
             if preview_id: session["preview_id"] = preview_id
-            changed = True
-        if changed:
-            session.modified = True
-    except Exception:
-        session.clear()
+
         session.modified = True
+    except Exception as e:
+        print(f"before_request session error: {e}")
+        try:
+            session.clear()
+            session.modified = True
+        except Exception:
+            pass
 
 # ── Routes ───────────────────────────────────────────────────────────────────
 
@@ -422,27 +423,27 @@ def upload_resume():
 
 @app.route("/upload-photo", methods=["POST"])
 def upload_photo():
-    if "photo" not in request.files:
-        return jsonify({"error": "No photo in request"}), 400
-
-    photo = request.files["photo"]
-    if not photo or photo.filename == "":
-        return jsonify({"error": "No photo selected"}), 400
-
-    # Accept any image/* MIME type OR known extensions
-    mime = photo.content_type or ""
-    ext  = photo.filename.rsplit(".", 1)[-1].lower() if "." in photo.filename else ""
-    if not (mime.startswith("image/") or ext in ALLOWED_IMAGE_EXTENSIONS):
-        return jsonify({"error": f"Unsupported file type: {ext or mime}. Use JPG, PNG, WEBP, etc."}), 400
-
     try:
+        if "photo" not in request.files:
+            return jsonify({"error": "No photo in request"}), 400
+
+        photo = request.files["photo"]
+        if not photo or photo.filename == "":
+            return jsonify({"error": "No photo selected"}), 400
+
+        # Accept any image/* MIME type OR known extensions
+        mime = photo.content_type or ""
+        ext  = photo.filename.rsplit(".", 1)[-1].lower() if "." in photo.filename else ""
+        if not (mime.startswith("image/") or ext in ALLOWED_IMAGE_EXTENSIONS):
+            return jsonify({"error": f"Unsupported file type: {ext or mime}. Use JPG, PNG, WEBP, etc."}), 400
+
         photo_bytes = photo.read()
         if len(photo_bytes) == 0:
             return jsonify({"error": "File is empty"}), 400
         if len(photo_bytes) > 10 * 1024 * 1024:
             return jsonify({"error": "Photo too large. Max 10MB."}), 400
 
-        # Resize large images to max 400x400 to keep base64 small
+        # Resize to max 400x400 JPEG to keep base64 small
         try:
             from PIL import Image
             import io as _io
@@ -452,8 +453,8 @@ def upload_photo():
             buf = _io.BytesIO()
             img.save(buf, format="JPEG", quality=85)
             photo_bytes = buf.getvalue()
-        except Exception:
-            pass  # If PIL fails, use original bytes
+        except Exception as pil_err:
+            print(f"PIL resize failed (using original): {pil_err}")
 
         photo_base64 = base64.b64encode(photo_bytes).decode("utf-8")
 
@@ -464,15 +465,15 @@ def upload_photo():
             oldest = next(iter(_photo_store))
             del _photo_store[oldest]
 
-        # Clear any old large data that might bloat the session cookie
-        session.pop("photo_base64", None)
-        session.pop("generated_html", None)
-
         # Store only the small ID in session cookie
         session["photo_id"] = photo_id
         session.modified = True
+
         return jsonify({"success": True, "message": "Photo uploaded successfully!"})
+
     except Exception as e:
+        print(f"upload_photo error: {e}")
+        import traceback; traceback.print_exc()
         return jsonify({"error": str(e)}), 500
 
 
