@@ -1,3 +1,6 @@
+/* ResumeAI - Main Script */
+
+/* INDEX PAGE */
 (function indexPage() {
   var dropZone   = document.getElementById('dropZone');
   var fileInput  = document.getElementById('resumeFile');
@@ -418,4 +421,107 @@ function addCustomSection() {
   section.appendChild(hdr); section.appendChild(body);
   document.getElementById('custom-sections-container').appendChild(section);
 
-  var toggleItem = document.createElement('div'); toggleItem.className 
+  var toggleItem = document.createElement('div'); toggleItem.className = 'section-toggle-item'; toggleItem.id = 'toggle-' + sectionId;
+  var span = document.createElement('span'); span.textContent = name;
+  var cb   = document.createElement('input'); cb.type = 'checkbox'; cb.className = 'section-toggle'; cb.setAttribute('data-target', sectionId); cb.checked = true;
+  cb.addEventListener('change', function() {
+    var t = document.getElementById(sectionId); if (t) t.style.display = this.checked ? '' : 'none';
+  });
+  toggleItem.appendChild(span); toggleItem.appendChild(cb);
+  document.getElementById('sectionToggles').appendChild(toggleItem);
+  nameInput.value = '';
+}
+
+function addCustomItem(containerId, sectionName) {
+  var container = document.getElementById(containerId);
+  var item = document.createElement('div'); item.className = 'custom-item mb-2 d-flex gap-2';
+  var ta   = document.createElement('textarea'); ta.className = 'form-control editor-input'; ta.rows = 2; ta.placeholder = 'Enter content for ' + sectionName;
+  var btn  = document.createElement('button'); btn.className = 'btn btn-xs btn-danger-soft align-self-start mt-1'; btn.textContent = 'x';
+  btn.onclick = function() { item.remove(); };
+  item.appendChild(ta); item.appendChild(btn);
+  container.insertBefore(item, container.lastElementChild);
+}
+
+
+/* PREVIEW PAGE */
+(function previewPage() {
+  var resumeFrame = document.getElementById('resumeFrame');
+  if (!resumeFrame) return;
+
+  var html = sessionStorage.getItem('generated_html') || '';
+  if (html && html.trim().length > 100) {
+    resumeFrame.srcdoc = html;
+  } else {
+    resumeFrame.srcdoc = '<html><body style="font-family:sans-serif;padding:40px;color:#666"><h3>No resume found</h3><p>Please go back to the editor and click Generate AI Template.</p><a href="/editor">Back to Editor</a></body></html>';
+  }
+
+  var zoomRange = document.getElementById('zoomRange');
+  var zoomLabel = document.getElementById('zoomLabel');
+  if (zoomRange) {
+    zoomRange.addEventListener('input', function() {
+      zoomLabel.textContent = zoomRange.value + '%';
+      resumeFrame.style.transform       = 'scale(' + (zoomRange.value / 100) + ')';
+      resumeFrame.style.transformOrigin = 'top left';
+      resumeFrame.style.width           = (10000 / zoomRange.value) + '%';
+    });
+  }
+})();
+
+function setPreviewMode(mode, btn) {
+  var frame = document.getElementById('previewFrame');
+  if (!frame) return;
+  document.querySelectorAll('.preview-controls .btn').forEach(function(b) { b.classList.remove('active'); });
+  btn.classList.add('active');
+  frame.style.maxWidth = mode === 'desktop' ? '' : mode === 'tablet' ? '768px' : '794px';
+  frame.style.margin   = mode === 'desktop' ? '' : '0 auto';
+}
+
+function regenerate() {
+  new bootstrap.Modal(document.getElementById('regenModal')).show();
+}
+
+(function setupRegenModal() {
+  var btn = document.getElementById('regenConfirmBtn');
+  if (!btn) return;
+  btn.addEventListener('click', async function() {
+    var style   = document.getElementById('regenStyle').value;
+    var overlay = document.getElementById('loadingOverlay');
+    overlay.classList.remove('d-none');
+    btn.disabled = true;
+    try {
+      var res  = await fetch('/generate-template', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({style: style}) });
+      var json = await res.json();
+      if (json.success) {
+        sessionStorage.setItem('generated_html', json.html);
+        document.getElementById('resumeFrame').srcdoc = json.html;
+        bootstrap.Modal.getInstance(document.getElementById('regenModal')).hide();
+      } else { alert('Error: ' + json.error); }
+    } catch(e) { alert('Error: ' + e.message); }
+    finally { overlay.classList.add('d-none'); btn.disabled = false; }
+  });
+})();
+
+async function downloadPDF() {
+  var html = sessionStorage.getItem('generated_html') || '';
+  if (!html || html.length < 100) { alert('No resume found. Please generate a template first.'); return; }
+
+  var btn = document.getElementById('downloadBtn');
+  if (btn) { btn.disabled = true; btn.textContent = 'Generating...'; }
+
+  try {
+    var candidateName = sessionStorage.getItem('candidate_name') || 'resume';
+    var res = await fetch('/download-pdf', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({html: html, name: candidateName}) });
+    if (!res.ok) {
+      var err = await res.json().catch(function() { return {error: res.statusText}; });
+      alert('PDF generation failed: ' + (err.error || res.statusText));
+      return;
+    }
+    var blob = await res.blob();
+    var url  = URL.createObjectURL(blob);
+    var a    = document.createElement('a');
+    a.href = url; a.download = candidateName.replace(/\s+/g, '_') + '_resume.pdf';
+    document.body.appendChild(a); a.click(); document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  } catch(e) { alert('Download failed: ' + e.message); }
+  finally { if (btn) { btn.disabled = false; btn.innerHTML = 'Download PDF'; } }
+}
