@@ -37,12 +37,15 @@ def call_groq(prompt: str, max_tokens: int = 4000) -> str:
 def extract_resume_data(resume_text: str) -> dict:
     prompt = f"""You are an expert resume parser. Extract structured data from the resume text below.
 Return ONLY a valid JSON object with no extra text, markdown, or explanation.
-The JSON must have these exact keys: name, email, phone, summary, skills, education, work_experience, projects, certifications.
+The JSON must have these exact keys: name, email, phone, linkedin, website, summary, skills, education, work_experience, projects, certifications, languages, interests, extra_sections.
 - skills: list of strings
 - education: list of objects with: degree, institution, year, gpa
 - work_experience: list of objects with: title, company, duration, responsibilities (list of strings)
 - projects: list of objects with: name, description, technologies (list of strings)
 - certifications: list of strings
+- languages: list of objects with: language, proficiency (e.g. Native, Fluent, Intermediate, Basic)
+- interests: list of strings (hobbies, interests, activities)
+- extra_sections: list of objects with: title (section name), items (list of strings). Use this for ANY section not covered above — examples: Awards, Volunteer Work, Publications, References, Achievements, Activities, etc.
 If a field has no data, use empty list [] or empty string.
 IMPORTANT: Return only pure JSON. No markdown. No code fences. No extra text. No trailing commas.
 
@@ -69,9 +72,9 @@ Resume text:
     except json.JSONDecodeError as e:
         print(f"JSON parse error: {e}\nRaw: {raw[:500]}")
         return {
-            "name": "", "email": "", "phone": "", "summary": "",
+            "name": "", "email": "", "phone": "", "linkedin": "", "website": "", "summary": "",
             "skills": [], "education": [], "work_experience": [],
-            "projects": [], "certifications": [],
+            "projects": [], "certifications": [], "languages": [], "interests": [], "extra_sections": [],
         }
 
 
@@ -97,6 +100,7 @@ RULES:
 7. Use the EXACT data provided — do not invent information.
 {photo_instruction}
 9. If a section has no data, hide it completely using display:none.
+9b. ALWAYS render these sections if they have data: languages (with proficiency level), interests, and any extra_sections (use the title as the section heading and render items as a list).
 10. Use creative accent colors, not just black and white.
 11. Style the photo as a circular profile image: .resume-photo {{ width:120px; height:120px; border-radius:50%; object-fit:cover; border: 3px solid accent-color; }}
 12. CRITICAL: No unnecessary blank spaces, empty divs, or extra padding between sections.
