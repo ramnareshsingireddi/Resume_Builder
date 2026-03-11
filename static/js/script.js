@@ -1,3 +1,6 @@
+/* ResumeAI - Main Script */
+
+/* INDEX PAGE */
 (function indexPage() {
   var dropZone   = document.getElementById('dropZone');
   var fileInput  = document.getElementById('resumeFile');
@@ -382,6 +385,83 @@ function addCertification() {
   btn.onclick = function() { d.remove(); };
   d.appendChild(inp); d.appendChild(btn);
   c.appendChild(d); inp.focus();
+}
+
+function addLanguage() {
+  var c = document.getElementById('languages-container');
+  var d = document.createElement('div');
+  d.className = 'language-item mb-2';
+  var row = document.createElement('div'); row.className = 'row g-2 align-items-center';
+  var col1 = document.createElement('div'); col1.className = 'col-md-5';
+  var inp1 = document.createElement('input'); inp1.type = 'text'; inp1.className = 'form-control editor-input';
+  inp1.placeholder = 'Language (e.g. Spanish)'; inp1.setAttribute('data-field', 'language');
+  col1.appendChild(inp1);
+  var col2 = document.createElement('div'); col2.className = 'col-md-5';
+  var sel = document.createElement('select'); sel.className = 'form-control editor-input'; sel.setAttribute('data-field', 'proficiency');
+  ['Native', 'Fluent', 'Advanced', 'Intermediate', 'Basic'].forEach(function(opt) {
+    var o = document.createElement('option'); o.value = opt; o.textContent = opt; sel.appendChild(o);
+  });
+  col2.appendChild(sel);
+  var col3 = document.createElement('div'); col3.className = 'col-md-2';
+  var btn = document.createElement('button'); btn.className = 'btn btn-xs btn-danger-soft w-100'; btn.textContent = 'Remove';
+  btn.onclick = function() { d.remove(); };
+  col3.appendChild(btn);
+  row.appendChild(col1); row.appendChild(col2); row.appendChild(col3);
+  d.appendChild(row); c.appendChild(d); inp1.focus();
+}
+
+function addInterest() {
+  var c = document.getElementById('interests-container');
+  var d = document.createElement('div');
+  d.className = 'interest-item mb-2 d-flex gap-2';
+  var inp = document.createElement('input'); inp.type = 'text'; inp.className = 'form-control editor-input';
+  inp.placeholder = 'e.g. Photography, Chess, Hiking';
+  var btn = document.createElement('button'); btn.className = 'btn btn-xs btn-danger-soft'; btn.textContent = 'x';
+  btn.onclick = function() { d.remove(); };
+  d.appendChild(inp); d.appendChild(btn);
+  c.appendChild(d); inp.focus();
+}
+
+function addExtraSection() {
+  var nameInput = document.getElementById('extraSectionName');
+  var name = nameInput ? nameInput.value.trim() : '';
+  if (!name) { alert('Please enter a section name.'); return; }
+  var c = document.getElementById('extra-sections-container');
+  var secId = 'extra-sec-' + Date.now();
+  var d = document.createElement('div');
+  d.className = 'extra-section-item editor-card mb-3';
+  var hdr = document.createElement('div'); hdr.className = 'editor-card-header d-flex justify-content-between align-items-center';
+  var h6 = document.createElement('h6'); h6.className = 'mb-0'; h6.textContent = name;
+  var titleInp = document.createElement('input'); titleInp.type = 'hidden'; titleInp.setAttribute('data-field', 'section-title'); titleInp.value = name;
+  var rmBtn = document.createElement('button'); rmBtn.className = 'btn btn-xs btn-danger-soft'; rmBtn.textContent = 'Remove Section';
+  rmBtn.onclick = function() { d.remove(); };
+  hdr.appendChild(h6); hdr.appendChild(titleInp); hdr.appendChild(rmBtn);
+  var body = document.createElement('div'); body.className = 'editor-card-body'; body.id = secId + '-body';
+  var firstItem = document.createElement('div'); firstItem.className = 'extra-item mb-2 d-flex gap-2';
+  var firstInp = document.createElement('input'); firstInp.type = 'text'; firstInp.className = 'form-control editor-input';
+  firstInp.placeholder = 'Add item...'; firstInp.setAttribute('data-field', 'section-item');
+  var firstBtn = document.createElement('button'); firstBtn.className = 'btn btn-xs btn-danger-soft'; firstBtn.textContent = 'x';
+  firstBtn.onclick = function() { firstItem.remove(); };
+  firstItem.appendChild(firstInp); firstItem.appendChild(firstBtn);
+  var addBtn = document.createElement('button'); addBtn.className = 'btn btn-xs btn-add mt-2'; addBtn.textContent = '+ Add Item';
+  addBtn.onclick = function() { addExtraSectionItem(secId + '-body'); };
+  body.appendChild(firstItem); body.appendChild(addBtn);
+  d.appendChild(hdr); d.appendChild(body);
+  c.appendChild(d);
+  if (nameInput) nameInput.value = '';
+  firstInp.focus();
+}
+
+function addExtraSectionItem(bodyId) {
+  var body = document.getElementById(bodyId);
+  var item = document.createElement('div'); item.className = 'extra-item mb-2 d-flex gap-2';
+  var inp = document.createElement('input'); inp.type = 'text'; inp.className = 'form-control editor-input';
+  inp.placeholder = 'Add item...'; inp.setAttribute('data-field', 'section-item');
+  var btn = document.createElement('button'); btn.className = 'btn btn-xs btn-danger-soft'; btn.textContent = 'x';
+  btn.onclick = function() { item.remove(); };
+  item.appendChild(inp); item.appendChild(btn);
+  body.insertBefore(item, body.lastElementChild);
+  inp.focus();
 }
 
 function addCustomSection() {
