@@ -88,37 +88,51 @@ def generate_resume_template(
         photo_instruction = "8. Include the user photo in the top section using: <img src='PHOTO_PLACEHOLDER' class='resume-photo' />"
         photo_html = f"data:image/jpeg;base64,{photo_base64}"
 
-    prompt = f"""You are an expert UI/UX designer and HTML/CSS developer specializing in beautiful resume templates.
+    prompt = f"""You are an expert UI/UX designer and HTML/CSS developer specializing in beautiful, professional resume templates.
 Generate a complete, self-contained HTML resume with embedded CSS.
-RULES:
-1. Return ONLY the full HTML document starting with <!DOCTYPE html> — no markdown, no explanation.
-2. The design must be UNIQUE, MODERN, and PROFESSIONAL.
-3. Use Google Fonts via a <link> tag.
-4. Embed ALL CSS in a <style> tag inside <head>.
-5. Use creative layouts: sidebar, timeline, cards, accent colors — NOT a generic single-column.
-6. Make it print-friendly with @media print CSS.
-7. Use the EXACT data provided — do not invent information.
+
+━━━ LAYOUT RULES ━━━
+1. Return ONLY the full HTML document starting with <!DOCTYPE html> — NO markdown, NO explanation, NO extra text.
+2. Use a TWO-COLUMN layout: narrow left sidebar (30%) + wide right main content (70%).
+   - LEFT SIDEBAR contains: photo, name, contact info, skills, languages, interests
+   - RIGHT MAIN contains: summary, work experience, education, projects, certifications, extra_sections
+3. Use Google Fonts via a <link> tag (e.g. Inter, Poppins, or Roboto).
+4. Embed ALL CSS inside a <style> tag in <head>. Zero external CSS files.
+5. Use a clean accent color (your choice: blue, teal, purple, green — NOT just black/white).
+6. The sidebar should have a solid accent-colored or dark background with light text.
+
+━━━ CONTENT RULES ━━━
+7. Use the EXACT data provided — do NOT invent or add any information not in the data.
+8. If a section has NO data, hide it with display:none — do NOT show empty sections or blank headings.
+9. ALWAYS render these if data exists: languages (show proficiency), interests, extra_sections (use title as heading).
 {photo_instruction}
-9. If a section has no data, hide it completely using display:none.
-9b. ALWAYS render these sections if they have data: languages (with proficiency level), interests, and any extra_sections (use the title as the section heading and render items as a list).
-10. Use creative accent colors, not just black and white.
-11. Style the photo as a circular profile image: .resume-photo {{ width:120px; height:120px; border-radius:50%; object-fit:cover; border: 3px solid accent-color; }}
-12. CRITICAL: No unnecessary blank spaces, empty divs, or extra padding between sections.
-13. CRITICAL: Every section must be compact and tight.
-14. CRITICAL: Empty sections must be hidden with display:none.
-15. CRITICAL: Maximum 16px gap between sections.
-16. CRITICAL: Project cards must be compact.
-17. CRITICAL: The final resume must fit cleanly on 1-2 pages.
-18. CRITICAL: Never leave empty space between repeated elements.
-19. CRITICAL: Do NOT use any <img> tags except for the profile photo (PHOTO_PLACEHOLDER). No icons, no decorative images, no external image URLs. Use CSS shapes, Unicode characters, or emoji for decorative elements instead.
-20. CRITICAL: Do NOT use any external URLs for images (no unsplash, no picsum, no placeholder.com, no lorempixel). If you need icons use Unicode/emoji only.
+11. Photo must be circular: width:110px; height:110px; border-radius:50%; object-fit:cover;
+12. Do NOT use any <img> tags except for the profile photo. Use Unicode/emoji for any icons.
+13. Do NOT use any external image URLs (no unsplash, picsum, placeholder.com, lorempixel, etc).
+
+━━━ SPACING & SIZE RULES ━━━
+14. EVERY section must be tight and compact — no large gaps, no empty space between items.
+15. Font size: body 13px, section headings 14px bold, name 22-26px bold.
+16. Line height: 1.4 maximum.
+17. Section padding: 10px maximum top/bottom.
+18. Gap between sections: 12px maximum.
+19. Project/experience items: use a simple list or card style with 8px gap between items.
+20. The entire resume MUST fit on exactly 1 page (A4: 210mm × 297mm) when printed.
+    - Use @media print {{ body {{ margin:0; }} }} to ensure clean printing.
+    - If content is long, reduce font to 12px and padding to 6px to fit.
+    - NEVER overflow to a second page — scale content to fit.
+
+━━━ PRINT / PDF RULES ━━━
+21. Add this exact CSS: @page {{ size: A4; margin: 0; }}
+22. Add: html, body {{ width: 210mm; min-height: 297mm; max-height: 297mm; overflow: hidden; }}
+23. The layout must render correctly when Chromium exports it as PDF with --print-to-pdf.
 
 Style direction: {style_preference}
 
-Resume data:
+Resume data (JSON):
 {data_str}
 
-Return only the complete HTML document."""
+Return ONLY the complete HTML document. Start with <!DOCTYPE html>."""
 
     html = call_groq(prompt, max_tokens=4000).strip()
 
