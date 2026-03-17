@@ -11,13 +11,9 @@ from flask import (
 )
 from werkzeug.utils import secure_filename
 import pdfplumber
-
-# ── Groq API ────────────────────────────────────────────────────────────────
 GROQ_API_KEY = os.environ.get("GROQ_API_KEY", "")
 MODEL = "meta-llama/llama-4-scout-17b-16e-instruct"
 BASE_URL = "https://api.groq.com/openai/v1/chat/completions"
-
-
 def call_groq(prompt: str, max_tokens: int = 4000) -> str:
     headers = {
         "Authorization": f"Bearer {GROQ_API_KEY}",
@@ -32,8 +28,6 @@ def call_groq(prompt: str, max_tokens: int = 4000) -> str:
     response = requests.post(BASE_URL, headers=headers, json=payload, timeout=60)
     response.raise_for_status()
     return response.json()["choices"][0]["message"]["content"]
-
-
 def extract_resume_data(resume_text: str) -> dict:
     prompt = f"""You are an expert resume parser. Extract structured data from the resume text below.
 Return ONLY a valid JSON object with no extra text, markdown, or explanation.
@@ -161,8 +155,6 @@ def html_to_pdf_bytes(html_content: str) -> bytes:
     Finds chromium from Playwright cache and calls it directly.
     """
     import glob, shutil, subprocess, tempfile
-
-    # Find chromium executable in Playwright cache
     patterns = [
         "/opt/render/.cache/ms-playwright/chromium_headless_shell-*/chrome-headless-shell-linux64/chrome-headless-shell",
         "/opt/render/.cache/ms-playwright/chromium-*/chrome-linux64/chrome",
@@ -245,18 +237,13 @@ def _ensure_chromium():
     print("⬇️ Installing Playwright Chromium...")
     try:
         _sp.run(["playwright", "install", "chromium"], check=True, timeout=300)
-        print("✅ Playwright Chromium installed successfully")
+        print("Playwright Chromium installed successfully")
     except Exception as e:
-        print(f"⚠️ Playwright install failed: {e}")
+        print(f" Playwright install failed: {e}")
 
 _ensure_chromium()
-
-# ── Flask App ────────────────────────────────────────────────────────────────
 app = Flask(__name__)
-# Signed cookie session — no filesystem dependency, Render-safe
 app.secret_key = os.environ.get("SECRET_KEY", "resumeai-fresh-key-v3-2026")
-
-# Override session interface to silently drop bad/oversized cookies
 from flask.sessions import SecureCookieSessionInterface
 class SafeSessionInterface(SecureCookieSessionInterface):
     def open_session(self, app, request):
@@ -266,22 +253,12 @@ class SafeSessionInterface(SecureCookieSessionInterface):
             return self.session_class()
 app.session_interface = SafeSessionInterface()
 app.config["MAX_CONTENT_LENGTH"] = 16 * 1024 * 1024
-
-# Limit session cookie size — never store large data in session
-# Only store small IDs: resume_data (JSON ~2KB max), photo_id, preview_id
 app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
 app.config["SESSION_COOKIE_HTTPONLY"] = True
 
-# Server-side in-memory store for generated HTML (avoids 4KB cookie limit)
-# Key: preview_id (short uuid), Value: html string
 _preview_store = {}
 
-# Server-side store for uploaded photos (base64 too large for cookies)
-# Key: photo_id (short uuid), Value: base64 string
 _photo_store = {}
-
-# Server-side store for resume data (JSON can exceed 4KB cookie limit)
-# Key: session_id (uuid), Value: resume dict
 _resume_store = {}
 
 UPLOAD_FOLDER = os.path.join(os.path.dirname(__file__), "uploads")
@@ -317,8 +294,6 @@ def purge_large_session_keys():
     try:
         for key in ("photo_base64", "generated_html", "resume_data", "uploaded_filename"):
             session.pop(key, None)
-
-        # Check cookie size — keep only tiny keys if too large
         import json as _json
         try:
             size = len(_json.dumps(dict(session)))
@@ -343,8 +318,6 @@ def purge_large_session_keys():
         except Exception:
             pass
 
-# ── Routes ───────────────────────────────────────────────────────────────────
-
 @app.route("/")
 def index():
     return render_template("index.html")
@@ -355,7 +328,6 @@ def debug_playwright():
     import glob, shutil, subprocess
     results = {}
 
-    # Walk entire playwright cache
     all_files = []
     for base in ["/opt/render/.cache/ms-playwright", os.path.expanduser("~/.cache/ms-playwright")]:
         if os.path.exists(base):
@@ -368,7 +340,6 @@ def debug_playwright():
     results["which_chromium"] = shutil.which("chromium")
     results["which_headless"] = shutil.which("chrome-headless-shell")
 
-    # Try find command
     try:
         r = subprocess.run(["find", "/opt/render/.cache/ms-playwright", "-type", "f"],
             capture_output=True, text=True, timeout=10)
@@ -430,8 +401,6 @@ def upload_photo():
         photo = request.files["photo"]
         if not photo or photo.filename == "":
             return jsonify({"error": "No photo selected"}), 400
-
-        # Accept any image/* MIME type OR known extensions
         mime = photo.content_type or ""
         ext  = photo.filename.rsplit(".", 1)[-1].lower() if "." in photo.filename else ""
         if not (mime.startswith("image/") or ext in ALLOWED_IMAGE_EXTENSIONS):
@@ -442,8 +411,6 @@ def upload_photo():
             return jsonify({"error": "File is empty"}), 400
         if len(photo_bytes) > 10 * 1024 * 1024:
             return jsonify({"error": "Photo too large. Max 10MB."}), 400
-
-        # Resize to max 400x400 JPEG to keep base64 small
         try:
             from PIL import Image
             import io as _io
@@ -457,15 +424,11 @@ def upload_photo():
             print(f"PIL resize failed (using original): {pil_err}")
 
         photo_base64 = base64.b64encode(photo_bytes).decode("utf-8")
-
-        # Store in server memory (not session cookie — too large)
         photo_id = str(uuid.uuid4())[:12]
         _photo_store[photo_id] = photo_base64
         if len(_photo_store) > 50:
             oldest = next(iter(_photo_store))
             del _photo_store[oldest]
-
-        # Store only the small ID in session cookie
         session["photo_id"] = photo_id
         session.modified = True
 
@@ -518,7 +481,6 @@ def generate_template():
         html_template = generate_resume_template(
             resume_data, style_preference=style, photo_base64=photo_base64
         )
-        # Store in server memory with a short ID (avoids 4KB session cookie limit)
         preview_id = str(uuid.uuid4())[:12]
         _preview_store[preview_id] = html_template
         # Keep only last 20 previews to avoid memory bloat
@@ -621,7 +583,6 @@ def debug_chrome():
 
     results = {}
 
-    # Search all possible playwright cache locations
     search_patterns = [
         "/opt/render/.cache/ms-playwright/**/*chrome*",
         "/opt/render/.cache/ms-playwright/**/*chromium*",
@@ -636,12 +597,8 @@ def debug_chrome():
         found_files.extend(matches)
 
     results["glob_matches"] = found_files[:50]
-
-    # Check which commands exist
     for cmd in ["google-chrome", "google-chrome-stable", "chromium", "chromium-browser"]:
         results[cmd] = shutil.which(cmd)
-
-    # List the playwright cache dir
     try:
         out = subprocess.check_output(["find", "/opt/render/.cache/ms-playwright", "-type", "f", "-name", "*chrome*"], text=True, timeout=10)
         results["find_output"] = out.strip().split("\n")[:30]
@@ -658,5 +615,5 @@ def reset():
 
 
 if __name__ == "__main__":
-    print("✅ Starting Flask server at http://localhost:5000")
+    print(" Starting Flask server at http://localhost:5000")
     app.run(debug=True, port=5000, host="0.0.0.0", use_reloader=False)
