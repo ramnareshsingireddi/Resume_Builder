@@ -1,6 +1,3 @@
-/* ResumeAI - Main Script */
-
-/* INDEX PAGE */
 (function indexPage() {
   var dropZone   = document.getElementById('dropZone');
   var fileInput  = document.getElementById('resumeFile');
