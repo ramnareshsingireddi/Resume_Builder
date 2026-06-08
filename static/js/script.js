@@ -35,7 +35,6 @@
 })();
 
 
-/* EDITOR PAGE */
 (function editorPage() {
   if (!document.getElementById('saveBtn')) return;
 
@@ -114,7 +113,6 @@
     setTimeout(function() { bar.classList.add('d-none'); }, 4000);
   }
 
-  /* Save */
   document.getElementById('saveBtn').addEventListener('click', async function() {
     var btn = document.getElementById('saveBtn');
     btn.disabled = true; btn.textContent = 'Saving...';
@@ -126,7 +124,6 @@
     finally { btn.disabled = false; btn.textContent = 'Save Changes'; }
   });
 
-  /* Generate */
   async function doGenerate(style) {
     var resumeData = collectResumeData();
     await fetch('/save', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(resumeData) });
@@ -167,7 +164,6 @@
     });
   }
 
-  /* AI Improve */
   document.querySelectorAll('.btn-ai-improve').forEach(function(btn) {
     btn.addEventListener('click', async function() {
       var section  = btn.dataset.section;
@@ -200,7 +196,6 @@
     });
   });
 
-  /* Completeness */
   function updateCompleteness() {
     var d = collectResumeData();
     var checks = [
@@ -221,7 +216,6 @@
   updateCompleteness();
   document.addEventListener('input', updateCompleteness);
 
-  /* Photo Upload */
   var photoInput   = document.getElementById('photoInput');
   var photoPreview = document.getElementById('photoPreview');
   var photoHolder  = document.getElementById('photoPlaceholder');
@@ -262,8 +256,6 @@
       }
     });
   }
-
-  /* Section Toggles */
   document.querySelectorAll('.section-toggle').forEach(function(toggle) {
     toggle.addEventListener('change', function() {
       var target = document.getElementById(this.dataset.target);
@@ -273,7 +265,6 @@
 })();
 
 
-/* ADD DYNAMIC ROWS */
 function addSkill() {
   var c = document.getElementById('skills-container');
   var d = document.createElement('div');
@@ -440,7 +431,6 @@ function addCustomItem(containerId, sectionName) {
 }
 
 
-/* PREVIEW PAGE */
 (function previewPage() {
   var resumeFrame = document.getElementById('resumeFrame');
   if (!resumeFrame) return;
